@@ -3,9 +3,9 @@ from datetime import datetime, UTC
 from decimal import Decimal
 from typing import Optional, List
 
-from poetry.console.commands import self
 from sqlalchemy import (Integer, DateTime, func, String, Boolean, Text, ForeignKey,
-                        UniqueConstraint, CheckConstraint, Index, Numeric)
+                        UniqueConstraint, CheckConstraint, Index, Numeric,
+                        Enum as SAEnum)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, validates
 from sqlalchemy_utils import LtreeType, Ltree
 
@@ -33,14 +33,21 @@ class InvoiceStatus(str, enum.Enum):
     DRAFT = "draft"
     DONE = "done"
     CANCELED = "canceled"
+    ORDER = "order"
 
 
 class MovementType(str, enum.Enum):
-    INVOICE = "invoice"
+    ISSUE_TO_WAREHOUSE = "issue_to_warehouse"
     ISSUE_TO_DEPARTMENT = "issue_to_department"
-    RETURN_FROM_DEPARTMENT = "return_from_department"
     WRITE_OFF_WAREHOUSE = "write_off_warehouse"
     WRITE_OFF_DEPARTMENT = "write_off_department"
+    WRITE_OFF_BRANCH = "write_off_branch"
+
+class DepartmentType(str, enum.Enum):
+    WAREHOUSE = "warehouse"
+    INTERNAL_DEP = "internal_dep"
+    BRANCH  = "branch"
+    WRITE_OFF = "write_off"
 
 
 class User(Base, CreateDateMixin, UpdateDateMixin):
@@ -61,17 +68,18 @@ class User(Base, CreateDateMixin, UpdateDateMixin):
     can_write_to_expense: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     departments: Mapped[List["UserDepartment"]] = relationship(back_populates="users")
-
+    invoices: Mapped[List["Invoice"]] = relationship(back_populates="user")
 
 class Department(Base, CreateDateMixin, UpdateDateMixin):
     __tablename__ = "departments"
 
     name: Mapped[str] = mapped_column(Text, nullable=False)
     short_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    dep_type: Mapped[DepartmentType] = mapped_column(SAEnum(DepartmentType), nullable=False)
 
     users: Mapped[List["UserDepartment"]] = relationship(back_populates="department")
 
-    __table_args__ = (UniqueConstraint("name"),)
+    __table_args__ = (UniqueConstraint("name"))
 
 
 class UserDepartment(Base, CreateDateMixin, UpdateDateMixin):
@@ -145,5 +153,89 @@ class Item(Base, CreateDateMixin, UpdateDateMixin):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
 
     category: Mapped["Category"] = relationship("Category", back_populates="items")
-    measure_unit: Mapped["MeasureUnit"] = relationship(foreign_keys=[measure_unit_id])
-    preferred_measure_unit: Mapped["MeasureUnit"] = relationship(foreign_keys=[measure_unit_id])
+    measure_unit: Mapped["MeasureUnit"] = relationship(foreign_key="measure_unit_id")
+    preferred_measure_unit: Mapped["MeasureUnit"] = relationship(foreign_key="measure_unit_id")
+    invoice_items: Mapped[List["InvoiceItem"]] = relationship(back_populates="item")
+
+
+class Source(Base, CreateDateMixin, UpdateDateMixin):
+    __tablename__ = "sources"
+
+    name: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+
+    invoices: Mapped[List["Invoice"]] = relationship(back_populates="source")
+
+
+class Supplier(Base, CreateDateMixin, UpdateDateMixin):
+    __tablename__ = "suppliers"
+
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    short_name: Mapped[str] = mapped_column(String(150), nullable=False)
+    inn: Mapped[str] = mapped_column(String(12), nullable=True, unique=True)
+
+    invoices: Mapped[List["Invoice"]] = relationship(back_populates="supplier")
+
+
+class Manufacturer(Base, CreateDateMixin, UpdateDateMixin):
+    __tablename__ = "manufacturers"
+
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    short_name: Mapped[str] = mapped_column(String(150), nullable=False)
+
+    invoice_items: Mapped[List["InvoiceItem"]] = relationship(back_populates="manufacturer")
+
+
+class Invoice(Base, CreateDateMixin, UpdateDateMixin):
+    __tablename__ = "invoices"
+    number: Mapped[str] = mapped_column(String(100), nullable=False)
+    date: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    status: Mapped[InvoiceStatus] = mapped_column(SAEnum(InvoiceStatus, name="status", ), nullable=False,
+                                                  default=InvoiceStatus.DRAFT)
+    movement_type: Mapped[MovementType] = mapped_column(SAEnum(MovementType, name="move_type", ), nullable=False)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id"),nullable=False)
+    supplier_id: Mapped[int] = mapped_column(Integer, ForeignKey("suppliers.id"),nullable=True)
+    in_department_id: Mapped[int] = mapped_column(Integer, ForeignKey("departments.id"), nullable=True)
+    out_department_id: Mapped[int] = mapped_column(Integer, ForeignKey("departments.id"), nullable=True)
+    source_id: Mapped[int] = mapped_column(Integer, ForeignKey("sources.id"), nullable=True)
+
+    user: Mapped["User"] = relationship(back_populates="invoices")
+    supplier: Mapped["Supplier"] = relationship(back_populates="invoices")
+    source: Mapped["Source"] = relationship(back_populates="invoices")
+    invoice_items: Mapped[List["InvoiceItem"]] = relationship(back_populates="invoice")
+
+
+class InvoiceItem(Base, CreateDateMixin, UpdateDateMixin):
+    __tablename__ = "invoice_items"
+
+    item_id: Mapped[int] = mapped_column(Integer, ForeignKey("items.id"),)
+    price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    quantity: Mapped[int] = mapped_column(Numeric(10, 4), nullable=False)
+    total: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False)
+    invoice_id: Mapped[int] = mapped_column(Integer, ForeignKey("invoices.id"), nullable=False)
+    is_empty: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    part_number: Mapped[str] = mapped_column(String(100), nullable=True)
+    cert_number: Mapped[str] = mapped_column(String(100), nullable=True)
+    expire_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True)
+    manufacturer_id: Mapped[int] = mapped_column(Integer, ForeignKey("manufacturers.id"),nullable=True)
+
+    item: Mapped["Item"] = relationship(back_populates="invoice_items")
+    invoice: Mapped["Invoice"] = relationship(back_populates="invoice_items")
+    write_off: Mapped[Optional[List["WriteOffJournal"] | None]] = relationship(back_populates="stock")
+    manufacturer: Mapped["Manufacturer"] = relationship(back_populates="invoice_items")
+
+
+class WriteOffJournal(Base):
+    __tablename__ = "write_off_journals"
+
+    stock_id: Mapped[int] = mapped_column(Integer, ForeignKey("invoice_item.id"), nullable=False)
+    write_off_id: Mapped[int] = mapped_column(Integer, ForeignKey("invoice_item.id"), nullable=False)
+
+    stock: Mapped["InvoiceItem"] = relationship(back_populates="write_off")
+
+
+class Stock(Base, CreateDateMixin, UpdateDateMixin):
+    __tablename__ = "stocks"
+
+    invoice_item: Mapped["InvoiceItem"] = mapped_column(ForeignKey("invoice_item.id"),nullable=False)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False)
