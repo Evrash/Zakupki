@@ -3,8 +3,11 @@ from datetime import datetime, UTC
 from decimal import Decimal
 from typing import Optional, List
 
-from sqlalchemy import Integer, DateTime, func, String, Boolean, Text, ForeignKey, UniqueConstraint
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from poetry.console.commands import self
+from sqlalchemy import (Integer, DateTime, func, String, Boolean, Text, ForeignKey,
+                        UniqueConstraint, CheckConstraint, Index, Numeric)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, validates
+from sqlalchemy_utils import LtreeType, Ltree
 
 
 class Base(DeclarativeBase):
@@ -59,6 +62,7 @@ class User(Base, CreateDateMixin, UpdateDateMixin):
 
     departments: Mapped[List["UserDepartment"]] = relationship(back_populates="users")
 
+
 class Department(Base, CreateDateMixin, UpdateDateMixin):
     __tablename__ = "departments"
 
@@ -69,6 +73,7 @@ class Department(Base, CreateDateMixin, UpdateDateMixin):
 
     __table_args__ = (UniqueConstraint("name"),)
 
+
 class UserDepartment(Base, CreateDateMixin, UpdateDateMixin):
     __tablename__ = "user_departments"
 
@@ -78,3 +83,67 @@ class UserDepartment(Base, CreateDateMixin, UpdateDateMixin):
     department: Mapped["Department"] = relationship( back_populates="users")
 
     __table_args__ = (UniqueConstraint("user_id", "department_id"),)
+
+
+class MeasureUnit(Base):
+    __tablename__ = "measure_units"
+
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    short_name: Mapped[str] = mapped_column(String(20), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+
+
+class Category(Base, CreateDateMixin, UpdateDateMixin):
+    __tablename__ = "categories"
+
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    path: Mapped[Ltree] = mapped_column(LtreeType, nullable=False)
+    sort: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+
+    __table_args__ = (
+        CheckConstraint("sort >= 0", name='ck_category_sort_non_negative'),
+        Index("ix_category_path_gist", "path", postgresql_using="gist"),
+        UniqueConstraint("path"),
+    )
+
+    @property
+    def parent_path(self) -> Ltree | None:
+        if '.' not in self.path.path:
+            return None
+        return Ltree(self.path.path.rsplit(".", 1)[0])
+
+    @property
+    def depth(self) -> int:
+        return self.path.path.count('.')
+
+    @property
+    def is_root(self) -> bool:
+        return "." not in self.path.path
+
+    @validates("sort")
+    def _validate_sort(self, key, value: int) -> int:
+        if value < 0:
+            raise ValueError(f"Sort value must be >= 0")
+        return value
+
+    items: Mapped[List["Item"]] = relationship(back_populates="category")
+
+
+class Item(Base, CreateDateMixin, UpdateDateMixin):
+    __tablename__ = "items"
+
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    category_id: Mapped[int] = mapped_column(Integer, ForeignKey("categories.id", ondelete="CASCADE"),
+                                             nullable=False)
+    measure_unit_id: Mapped[int] = mapped_column(Integer, ForeignKey("measure_units.id", ondelete="CASCADE"),
+                                                 nullable=False)
+    preferred_measure_unit_id: Mapped[int] = mapped_column(Integer,
+                                                           ForeignKey("measure_units.id", ondelete="CASCADE"),
+                                                           nullable=True)
+    transform_ratio: Mapped[Decimal] = mapped_column(Numeric(10, 6), nullable=True)
+
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+
+    category: Mapped["Category"] = relationship("Category", back_populates="items")
+    measure_unit: Mapped["MeasureUnit"] = relationship(foreign_keys=[measure_unit_id])
+    preferred_measure_unit: Mapped["MeasureUnit"] = relationship(foreign_keys=[measure_unit_id])
