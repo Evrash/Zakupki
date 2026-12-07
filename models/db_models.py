@@ -79,7 +79,7 @@ class Department(Base, CreateDateMixin, UpdateDateMixin):
 
     users: Mapped[List["UserDepartment"]] = relationship(back_populates="department")
 
-    __table_args__ = (UniqueConstraint("name"))
+    __table_args__ = (UniqueConstraint("name"),)
 
 
 class UserDepartment(Base, CreateDateMixin, UpdateDateMixin):
@@ -87,8 +87,8 @@ class UserDepartment(Base, CreateDateMixin, UpdateDateMixin):
 
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     department_id: Mapped[int] = mapped_column(Integer, ForeignKey("departments.id", ondelete="CASCADE"), nullable=False)
-    user: Mapped["User"] = relationship( back_populates="departments")
-    department: Mapped["Department"] = relationship( back_populates="users")
+    user: Mapped["User"] = relationship(back_populates="departments")
+    department: Mapped["Department"] = relationship(back_populates="users")
 
     __table_args__ = (UniqueConstraint("user_id", "department_id"),)
 
@@ -153,8 +153,8 @@ class Item(Base, CreateDateMixin, UpdateDateMixin):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
 
     category: Mapped["Category"] = relationship("Category", back_populates="items")
-    measure_unit: Mapped["MeasureUnit"] = relationship(foreign_key="measure_unit_id")
-    preferred_measure_unit: Mapped["MeasureUnit"] = relationship(foreign_key="measure_unit_id")
+    measure_unit: Mapped["MeasureUnit"] = relationship()
+    preferred_measure_unit: Mapped["MeasureUnit"] = relationship()
     invoice_items: Mapped[List["InvoiceItem"]] = relationship(back_populates="item")
 
 
@@ -228,8 +228,8 @@ class InvoiceItem(Base, CreateDateMixin, UpdateDateMixin):
 class WriteOffJournal(Base):
     __tablename__ = "write_off_journals"
 
-    stock_id: Mapped[int] = mapped_column(Integer, ForeignKey("invoice_item.id"), nullable=False)
-    write_off_id: Mapped[int] = mapped_column(Integer, ForeignKey("invoice_item.id"), nullable=False)
+    stock_id: Mapped[int] = mapped_column(Integer, ForeignKey("invoice_items.id"), nullable=False)
+    write_off_id: Mapped[int] = mapped_column(Integer, ForeignKey("invoice_items.id"), nullable=False)
 
     stock: Mapped["InvoiceItem"] = relationship(back_populates="write_off")
 
@@ -237,5 +237,5 @@ class WriteOffJournal(Base):
 class Stock(Base, CreateDateMixin, UpdateDateMixin):
     __tablename__ = "stocks"
 
-    invoice_item: Mapped["InvoiceItem"] = mapped_column(ForeignKey("invoice_item.id"),nullable=False)
+    invoice_item: Mapped["InvoiceItem"] = mapped_column(ForeignKey("invoice_items.id"),nullable=False)
     quantity: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False)
