@@ -10,6 +10,7 @@ from models.database import DatabaseHelper, get_session
 from crud import department as crud_department
 from schemas.department import DepartmentCreate, DepartmentRead, DepartmentUpdate, DepartmentList
 from models import DepartmentType
+from api import router as api_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -21,6 +22,7 @@ async def lifespan(app: FastAPI):
         await db_helper.close()
 
 app = FastAPI(title="Warehouse", lifespan=lifespan)
+app.include_router(api_router, prefix="/api")
 
 @app.post("/departments", response_model=DepartmentRead, status_code=status.HTTP_201_CREATED)
 async def create_department(
@@ -76,6 +78,16 @@ async def update_department(
 
     await db.commit()
     return DepartmentRead.model_validate(department)
+
+@app.delete("/departments/{department_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_department(
+        department_id: int,
+        db: AsyncSession = Depends(get_session),
+) -> None:
+    deleted = await crud_department.delete_department(db, department_id)
+    if not deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Department not found")
+    await db.commit()
 
 
 if __name__ == "__main__":
