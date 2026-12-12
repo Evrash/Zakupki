@@ -21,7 +21,7 @@ if config.config_file_name is not None:
 # from myapp import mymodel
 # target_metadata = mymodel.Base.metadata
 from models import Base
-from config import settings
+from app.config import settings
 target_metadata = Base.metadata
 
 # other values from the config, defined by the needs of env.py,
