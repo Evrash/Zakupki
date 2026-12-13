@@ -33,7 +33,7 @@ async def list_manufacturers(
         db: AsyncSession = Depends(get_session),
 ) -> ManufacturerList:
     items = await crud.list_manufacturers(db, skip=skip, limit=limit)
-    return ManufacturerList(items=[ManufacturerRead.model_validate(dep) for dep in items], total=len(items))
+    return ManufacturerList(items=[ManufacturerRead.model_validate(_) for _ in items], total=len(items))
 
 @router.get("/{manufacturer_id}", response_model=ManufacturerRead)
 async def get_manufacturer(
@@ -62,8 +62,8 @@ async def update_manufacturer(
     await db.commit()
     return ManufacturerRead.model_validate(manufacturer)
 
-@router.delete("/{department_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_department(
+@router.delete("/{manufacturer_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_manufacturer(
         manufacturer_id: int,
         db: AsyncSession = Depends(get_session),
 ) -> None:
